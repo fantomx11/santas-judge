@@ -511,6 +511,60 @@
       }
 
       state.scenarios = loadScenarios();
+
+      function $(id) {
+        return document.getElementById(id);
+      }
+
+      function setStatus(text, dotClass) {
+        $('statusText').textContent = text;
+        $('statusDot').className = `w-2 h-2 rounded-full ${dotClass}`;
+      }
+
+      let toastTimer = null;
+      function showToast(message, type = 'info') {
+        const banner = $('toastBanner');
+        const text = $('toastText');
+        text.textContent = message;
+        banner.className = 'mb-5 rounded-2xl px-4 py-3 text-sm font-medium border flex items-center justify-between gap-3';
+        if (type === 'error') {
+          banner.classList.add('bg-burgundy-900/90', 'border-rose-400/40', 'text-rose-100');
+        } else if (type === 'success') {
+          banner.classList.add('bg-pine-800/95', 'border-emerald-400/40', 'text-emerald-100');
+        } else {
+          banner.classList.add('bg-pine-900/95', 'border-gold-400/40', 'text-cream-100');
+        }
+        banner.classList.remove('hidden');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => banner.classList.add('hidden'), 5000);
+      }
+
+      function copyToClipboard(text, successMessage) {
+        if (!text) return;
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.focus();
+          ta.select();
+          const ok = document.execCommand('copy');
+          document.body.removeChild(ta);
+          if (ok) {
+            showToast(successMessage || 'Copied to clipboard!', 'success');
+            return;
+          }
+        } catch (_) {}
+        showToast('Clipboard copy was blocked; use Preview Bundle to select manually.', 'error');
+      }
+
+      function generateRoomCode() {
+        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        let code = '';
+        for (let i = 0; i < 6; i++) {
+          code += chars[Math.floor(Math.random() * chars.length)];
+        }
         return `${code.slice(0, 2)}-${code.slice(2)}`;
       }
 
