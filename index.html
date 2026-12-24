@@ -213,56 +213,17 @@
           <div>
             <div class="text-xs uppercase tracking-wider text-cream-200/70">Room Code</div>
             <div class="flex items-center gap-2.5 mt-0.5">
-            <span id="hostRoomCodeDisplay" class="font-mono text-2xl sm:text-3xl font-bold tracking-widest text-gold-400">------</span>
-            <button id="btnCopyCode" type="button" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-pine-800 hover:bg-pine-700 border border-cream-200/15 transition">
-              Copy Code
-            </button>
-            <button id="btnCopyJoinLink" type="button" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-pine-800 hover:bg-pine-700 border border-cream-200/15 transition">
-              Copy Join Link
-            </button>
-            <button id="btnToggleQr" type="button" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-gold-400/20 text-gold-400 border border-gold-400/40 hover:bg-gold-400/30 transition">
-              Show QR
-            </button>
-          </div>
-          <div id="qrPanel" class="hidden mt-3 p-3.5 rounded-2xl bg-pine-950/85 border border-gold-400/30 flex flex-col sm:flex-row items-center gap-4">
-            <div class="bg-cream-50 p-2.5 rounded-xl shrink-0">
-              <canvas id="qrCanvas" width="168" height="168" class="block"></canvas>
-            </div>
-            <div class="space-y-1.5 text-xs text-cream-200/85 min-w-0">
-              <div class="font-semibold text-gold-400 uppercase tracking-wider">Scan to Join Room</div>
-              <div id="qrJoinUrlText" class="font-mono text-[11px] text-cream-100 break-all bg-pine-900/90 px-2.5 py-1.5 rounded-lg border border-cream-200/10"></div>
-              <p id="qrFallbackNote" class="hidden text-amber-200/90">Offline fallback active: QR library unavailable, so a visual room badge is shown. Use Copy Join Link to share.</p>
-            </div>
-          </div>
-        </div>
-
-        <div class="flex flex-wrap items-center gap-2.5">
-          <label class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-pine-950/70 border border-cream-200/15 text-xs sm:text-sm cursor-pointer select-none">
-            <input id="demoToggle" type="checkbox" class="rounded accent-gold-400" />
-            <span>Local Demo / Simulate Players</span>
-          </label>
-          <button id="btnToggleLock" type="button" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-pine-800 hover:bg-pine-700 border border-cream-200/15 transition">
-            Lock Submissions
-          </button>
-          <button id="btnNewRound" type="button" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-burgundy-700 hover:bg-burgundy-600 transition">
-            Reset Round
-          </button>
-          <button id="btnExportJson" type="button" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-pine-950/80 hover:bg-pine-900 border border-cream-200/15 transition">
-            Export JSON
-          </button>
-        </div>
-      </div>
-
-      <!-- Main Host Grid -->
-      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        <!-- Left Column: Scenario, Rubric, LLM Copy -->
-        <div class="lg:col-span-7 space-y-6">
-          <div class="glass-card rounded-3xl p-5 sm:p-6 space-y-4">
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <h3 class="font-display text-xl font-bold text-cream-50">Active Scenario</h3>
-              <button id="btnBroadcastScenario" type="button" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-gold-400/20 text-gold-400 border border-gold-400/40 hover:bg-gold-400/30 transition">
-                Save & Sync to Players
+              <span id="hostRoomCodeDisplay" class="font-mono text-2xl sm:text-3xl font-bold tracking-widest text-gold-400">------</span>
+              <span id="hostPeerIdDisplay" class="hidden sm:inline-block font-mono text-[11px] px-2 py-1 rounded-lg bg-pine-950/80 border border-cream-200/15 text-cream-200/75"></span>
+              <button id="btnCopyCode" type="button" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-pine-800 hover:bg-pine-700 border border-cream-200/15 transition">
+                Copy Code
               </button>
+              <button id="btnRetryHost" type="button" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-burgundy-800 hover:bg-burgundy-700 border border-gold-400/30 text-gold-400 transition">
+                Retry Host
+              </button>
+            </div>
+            <div id="hostSignalingNotice" class="mt-2 text-xs text-amber-200/90 bg-pine-950/70 border border-amber-400/25 rounded-xl px-3 py-2">
+              Registering room with signaling broker... Players will see "not found" until this says Hosting (P2P Ready).
             </div>
             <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
               <label for="hostScenarioSelect" class="sr-only">Choose a scenario</label>
@@ -578,19 +539,9 @@
         return `santas-judge-${normalizeCode(code).replace(/[^A-Z0-9]/g, '').toLowerCase()}`;
       }
 
-      function normalizeCode(raw) {
-        const clean = (raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-        if (clean.length <= 2) return clean;
-        return `${clean.slice(0, 2)}-${clean.slice(2, 6)}`;
-      }
-
-      function toPeerId(code) {
-        return `santas-judge-${code.replace(/[^A-Z0-9]/g, '').toLowerCase()}`;
-      }
-
       // Default ICE servers help mobile WebRTC/PeerJS traverse NATs & cellular networks
-      function getPeerConfig() {
-        return {
+      function getPeerConfig(useFallbackBroker = false) {
+        const cfg = {
           debug: 0,
           config: {
             iceServers: [
@@ -601,6 +552,14 @@
             ],
           },
         };
+        if (useFallbackBroker) {
+          // Alternative public PeerJS signaling server in case the default cloud broker is throttled/blocked
+          cfg.host = '0.peerjs.com';
+          cfg.port = 443;
+          cfg.secure = true;
+          cfg.path = '/';
+        }
+        return cfg;
       }
 
       function escapeHtml(str) {
@@ -1139,6 +1098,9 @@
       function renderHost() {
         $('hostRoomCodeDisplay').textContent = state.roomCode;
         $('hostEmptyCode').textContent = state.roomCode;
+        if ($('hostPeerIdDisplay')) {
+          $('hostPeerIdDisplay').textContent = state.roomCode ? `ID: ${toPeerId(state.roomCode)}` : '';
+        }
 
         const lockBadge = $('hostRoundBadge');
         if (state.isLocked) {
@@ -1251,11 +1213,13 @@
       }
 
       // Start Host PeerJS
-      function startHost() {
+      function startHost(reuseCode = false, useFallbackBroker = false) {
         cleanupPeer();
         state.role = 'host';
         state.myName = ($('hostNameInput').value || 'Host').trim();
-        state.roomCode = generateRoomCode();
+        if (!reuseCode || !state.roomCode) {
+          state.roomCode = generateRoomCode();
+        }
         state.isLocked = false;
         state.players = [];
         state.verdict = { winner: '', notes: '', publishedAt: null };
@@ -1272,6 +1236,11 @@
         $('btnResetApp').classList.remove('hidden');
 
         setStatus('Connecting...', 'bg-amber-400');
+        if ($('hostSignalingNotice')) {
+          $('hostSignalingNotice').textContent = useFallbackBroker
+            ? 'Trying fallback signaling broker (0.peerjs.com)...'
+            : 'Registering room with signaling broker... Players will see "not found" until this says Hosting (P2P Ready).';
+        }
         renderHost();
 
         if (typeof Peer === 'undefined') {
@@ -1280,14 +1249,36 @@
           return;
         }
 
+        let hostOpened = false;
+        const hostTimeout = setTimeout(() => {
+          if (state.role === 'host' && !hostOpened && !useFallbackBroker) {
+            showToast('Default signaling broker timed out — retrying with fallback broker...', 'info');
+            startHost(true, true);
+          } else if (state.role === 'host' && !hostOpened) {
+            setStatus('Signaling Failed', 'bg-rose-400');
+            if ($('hostSignalingNotice')) {
+              $('hostSignalingNotice').textContent = 'Signaling timed out on both brokers. Your network/firewall may block PeerJS WebSockets; tap Retry Host or use Local Demo.';
+            }
+          }
+        }, 8000);
+
         try {
-          const peer = new Peer(toPeerId(state.roomCode), getPeerConfig());
+          const peerId = toPeerId(state.roomCode);
+          const peer = new Peer(peerId, getPeerConfig(useFallbackBroker));
           state.peer = peer;
 
-          peer.on('open', () => {
+          peer.on('open', (openId) => {
+            hostOpened = true;
+            clearTimeout(hostTimeout);
             setStatus('Hosting (P2P Ready)', 'bg-emerald-400');
+            if ($('hostPeerIdDisplay')) {
+              $('hostPeerIdDisplay').textContent = `ID: ${openId || peerId}`;
+            }
+            if ($('hostSignalingNotice')) {
+              $('hostSignalingNotice').textContent = `Live on ${useFallbackBroker ? '0.peerjs.com' : 'PeerJS cloud'} as ${openId || peerId}. Players can now join.`;
+            }
             renderHostQrCode();
-            showToast(`Room ${state.roomCode} is live! Share the code or QR link with your guests.`, 'success');
+            showToast(`Room ${state.roomCode} is live (${openId || peerId})!`, 'success');
           });
 
           peer.on('connection', (conn) => {
@@ -1327,10 +1318,16 @@
           });
 
           peer.on('error', (err) => {
+            clearTimeout(hostTimeout);
+            const errType = err && err.type ? err.type : 'connection issue';
             setStatus('Offline / Fallback', 'bg-rose-400');
-            showToast(`P2P notice: ${err.type || 'connection issue'}. Local Demo & Export still work.`, 'error');
+            if ($('hostSignalingNotice')) {
+              $('hostSignalingNotice').textContent = `Signaling error (${errType}) for ${peerId}. Tap Retry Host to try again.`;
+            }
+            showToast(`P2P notice: ${errType}. Local Demo & Export still work.`, 'error');
           });
         } catch (err) {
+          clearTimeout(hostTimeout);
           setStatus('Offline / Fallback', 'bg-rose-400');
           showToast('Could not initialize WebRTC peer.', 'error');
         }
@@ -1439,8 +1436,8 @@
               const type = err && err.type ? err.type : 'retry';
               const targetId = toPeerId(state.roomCode);
               const msg = type === 'peer-unavailable'
-                ? `Room ${state.roomCode} (${targetId}) not found yet — make sure the host tab is still open and on the same PeerJS server.`
-                : `Could not reach room ${state.roomCode} (${type}).`;
+                ? `Room ${state.roomCode} (${targetId}) not found — confirm the host tab shows "Hosting (P2P Ready)" with that exact ID, or retry.`
+                : `Could not reach room ${state.roomCode} (${targetId}, ${type}).`;
               scheduleRetry(msg);
               showToast(msg, 'error');
             });
@@ -1484,7 +1481,11 @@
       // Wire events
       $('toastClose').addEventListener('click', () => $('toastBanner').classList.add('hidden'));
       $('btnResetApp').addEventListener('click', resetToLobby);
-      $('btnCreateRoom').addEventListener('click', startHost);
+      $('btnCreateRoom').addEventListener('click', () => startHost(false, false));
+      $('btnRetryHost').addEventListener('click', () => {
+        showToast(`Retrying host signaling for ${state.roomCode}...`, 'info');
+        startHost(true, true);
+      });
       $('btnJoinRoom').addEventListener('click', startPlayer);
       $('btnToggleQr').addEventListener('click', () => {
         const panel = $('qrPanel');
