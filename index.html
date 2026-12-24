@@ -259,13 +259,24 @@
         <!-- Left Column: Scenario, Rubric, LLM Copy -->
         <div class="lg:col-span-7 space-y-6">
           <div class="glass-card rounded-3xl p-5 sm:p-6 space-y-4">
-            <div class="flex items-center justify-between">
+            <div class="flex flex-wrap items-center justify-between gap-2">
               <h3 class="font-display text-xl font-bold text-cream-50">Active Scenario</h3>
               <button id="btnBroadcastScenario" type="button" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-gold-400/20 text-gold-400 border border-gold-400/40 hover:bg-gold-400/30 transition">
                 Save & Sync to Players
               </button>
             </div>
+            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+              <label for="hostScenarioSelect" class="sr-only">Choose a scenario</label>
+              <select id="hostScenarioSelect"
+                class="flex-1 rounded-xl bg-pine-950/80 border border-cream-200/20 px-3.5 py-2.5 text-sm text-cream-50 focus:outline-none focus:border-gold-400">
+              </select>
+              <button id="btnSaveCustomScenario" type="button"
+                class="px-3.5 py-2.5 rounded-xl text-xs font-semibold bg-pine-800 hover:bg-pine-700 border border-cream-200/20 text-cream-100 transition whitespace-nowrap">
+                + Save to List
+              </button>
+            </div>
             <textarea id="hostScenarioInput" rows="3"
+              placeholder="Pick a scenario above or type your own custom scenario..."
               class="w-full rounded-2xl bg-pine-950/80 border border-cream-200/20 p-3.5 text-sm text-cream-50 focus:outline-none focus:border-gold-400"></textarea>
 
             <div>
@@ -432,8 +443,13 @@
       'use strict';
 
       // Default prompts
-      const DEFAULT_SCENARIO =
-        'Santa Claus has just asked to borrow your car saying he needs it because the sleigh broke a strut. What do you do?';
+      const DEFAULT_SCENARIOS = [
+        'Santa Claus has just asked to borrow your car saying he needs it because the sleigh broke a strut. What do you do?',
+        'The Grinch shows up at your door with a single suitcase, saying he got evicted from Mount Crumpit and wants to crash on your couch through New Year\'s. What is your pitch or pushback?',
+        'Harry and Marv show up on your porch wearing Santa hats and offering to "winterize" your pipes for cash. What do you say?',
+      ];
+      const SCENARIOS_STORAGE_KEY = 'santas_judge_scenarios_v1';
+      const DEFAULT_SCENARIO = DEFAULT_SCENARIOS[0];
 
       const DEFAULT_RUBRIC =
         'You are Santa\'s Judge at a Christmas party. Grade each player\'s response on humor, creativity, and in-character voice. ' +
@@ -449,6 +465,7 @@
         hostConn: null, // player: DataConnection
         reconnectTimer: null,
         isLocked: false,
+        scenarios: [],
         scenario: DEFAULT_SCENARIO,
         rubric: DEFAULT_RUBRIC,
         players: [], // { id, name, response, submittedAt, isDemo }
@@ -456,51 +473,45 @@
         demoEnabled: false,
       };
 
-      // DOM helpers
-      const $ = (id) => document.getElementById(id);
-
-      function showToast(msg, type = 'info') {
-        const banner = $('toastBanner');
-        const text = $('toastText');
-        text.textContent = msg;
-        banner.className = 'mb-5 rounded-2xl px-4 py-3 text-sm font-medium border flex items-center justify-between gap-3 ';
-        if (type === 'error') {
-          banner.className += 'bg-burgundy-900/90 border-rose-400/40 text-rose-100';
-        } else if (type === 'success') {
-          banner.className += 'bg-emerald-950/90 border-emerald-400/40 text-emerald-100';
-        } else {
-          banner.className += 'bg-pine-900/90 border-gold-400/40 text-cream-100';
-        }
-        banner.classList.remove('hidden');
-      }
-
-      function setStatus(label, colorClass) {
-        $('statusText').textContent = label;
-        $('statusDot').className = `w-2 h-2 rounded-full ${colorClass}`;
-      }
-
-      function copyToClipboard(text, successMsg = 'Copied to clipboard!') {
+      function loadScenarios() {
         try {
-          const ta = document.createElement('textarea');
-          ta.value = text;
-          ta.style.position = 'fixed';
-          ta.style.opacity = '0';
-          document.body.appendChild(ta);
-          ta.select();
-          document.execCommand('copy');
-          document.body.removeChild(ta);
-          showToast(successMsg, 'success');
-        } catch (err) {
-          showToast('Copy failed. Use the Preview Bundle modal to copy manually.', 'error');
+          const raw = window.localStorage.getItem(SCENARIOS_STORAGE_KEY);
+          if (!raw) return [...DEFAULT_SCENARIOS];
+          const parsed = JSON.parse(raw);
+          if (!Array.isArray(parsed)) return [...DEFAULT_SCENARIOS];
+          const cleaned = parsed.map((s) => String(s || '').trim()).filter(Boolean);
+          // Always ensure the 3 default scenarios are present
+          const merged = [...DEFAULT_SCENARIOS];
+          cleaned.forEach((s) => {
+            if (!merged.includes(s)) merged.push(s);
+          });
+          return merged;
+        } catch (_) {
+          return [...DEFAULT_SCENARIOS];
         }
       }
 
-      function generateRoomCode() {
-        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-        let code = '';
-        for (let i = 0; i < 6; i++) {
-          code += chars[Math.floor(Math.random() * chars.length)];
-        }
+      function saveScenariosToStorage(list) {
+        try {
+          window.localStorage.setItem(SCENARIOS_STORAGE_KEY, JSON.stringify(list));
+        } catch (_) {}
+      }
+
+      function renderScenarioSelect(selectedText) {
+        const select = $('hostScenarioSelect');
+        if (!select) return;
+        const target = (selectedText || state.scenario || '').trim();
+        const optionsHtml = state.scenarios.map((sc, idx) => {
+          const label = sc.length > 78 ? `${sc.slice(0, 75)}...` : sc;
+          const isSelected = sc === target ? 'selected' : '';
+          return `<option value="${idx}" ${isSelected}>${escapeHtml(label)}</option>`;
+        });
+        const isCustom = !state.scenarios.includes(target);
+        optionsHtml.push(`<option value="custom" ${isCustom ? 'selected' : ''}>Custom scenario (typed below)</option>`);
+        select.innerHTML = optionsHtml.join('');
+      }
+
+      state.scenarios = loadScenarios();
         return `${code.slice(0, 2)}-${code.slice(2)}`;
       }
 
@@ -806,8 +817,11 @@
         state.isLocked = false;
         state.players = [];
         state.verdict = { winner: '', notes: '', publishedAt: null };
+        state.scenarios = loadScenarios();
+        state.scenario = state.scenarios[0] || DEFAULT_SCENARIO;
 
         $('hostScenarioInput').value = state.scenario;
+        renderScenarioSelect(state.scenario);
         $('hostRubricInput').value = state.rubric;
 
         $('lobbyView').classList.add('hidden');
@@ -1022,9 +1036,46 @@
         showToast('Started a fresh round! Responses cleared.', 'info');
       });
 
+      $('hostScenarioSelect').addEventListener('change', (e) => {
+        const val = e.target.value;
+        if (val === 'custom') {
+          $('hostScenarioInput').focus();
+          return;
+        }
+        const idx = Number(val);
+        const chosen = state.scenarios[idx];
+        if (chosen) {
+          state.scenario = chosen;
+          $('hostScenarioInput').value = chosen;
+          broadcastRoomState();
+          showToast('Selected scenario updated and synced to players.', 'info');
+        }
+      });
+
+      $('hostScenarioInput').addEventListener('input', (e) => {
+        state.scenario = e.target.value;
+        renderScenarioSelect(state.scenario);
+      });
+
+      $('btnSaveCustomScenario').addEventListener('click', () => {
+        const text = ($('hostScenarioInput').value || '').trim();
+        if (!text) {
+          showToast('Type a scenario before saving it to the list.', 'error');
+          return;
+        }
+        if (!state.scenarios.includes(text)) {
+          state.scenarios.push(text);
+          saveScenariosToStorage(state.scenarios);
+        }
+        state.scenario = text;
+        renderScenarioSelect(text);
+        showToast('Scenario saved to your selectable list!', 'success');
+      });
+
       $('btnBroadcastScenario').addEventListener('click', () => {
         state.scenario = ($('hostScenarioInput').value || DEFAULT_SCENARIO).trim();
         state.rubric = ($('hostRubricInput').value || DEFAULT_RUBRIC).trim();
+        renderScenarioSelect(state.scenario);
         broadcastRoomState();
         showToast('Scenario synced to all connected players.', 'success');
       });
