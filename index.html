@@ -571,9 +571,16 @@
       }
 
       // Default ICE servers help mobile WebRTC/PeerJS traverse NATs & cellular networks
-      function getPeerConfig(useFallbackBroker = false) {
-        const cfg = {
-          debug: 0,
+      const BROKERS = [
+        { label: 'PeerJS Cloud', opts: {} },
+        { label: '0.peerjs.com', opts: { host: '0.peerjs.com', port: 443, secure: true, path: '/' } },
+      ];
+      
+      function getPeerConfig(brokerIndex = 0) {
+        const broker = BROKERS[brokerIndex] || BROKERS[0];
+        return {
+          debug: 1,
+          ...broker.opts,
           config: {
             iceServers: [
               { urls: 'stun:stun.l.google.com:19302' },
@@ -583,14 +590,6 @@
             ],
           },
         };
-        if (useFallbackBroker) {
-          // Alternative public PeerJS signaling server in case the default cloud broker is throttled/blocked
-          cfg.host = '0.peerjs.com';
-          cfg.port = 443;
-          cfg.secure = true;
-          cfg.path = '/';
-        }
-        return cfg;
       }
 
       function escapeHtml(str) {
@@ -1400,86 +1399,89 @@
           return;
         }
 
-        const connectToHost = () => {
+        let connectGen = 0;
+        
+        const connectToHost = (brokerIndex = 0) => {
+          const gen = ++connectGen;
           cleanupPeer();
+          if (state.role !== 'player') return;
+        
           let settled = false;
-          let connectTimeout = null;
-
-          const scheduleRetry = (reason) => {
-            if (state.role !== 'player') return;
+          const broker = BROKERS[brokerIndex] || BROKERS[0];
+          setStatus(`Connecting (${broker.label})...`, 'bg-amber-400');
+          $('playerSubmitStatus').textContent = `Connecting to ${toPeerId(state.roomCode)} via ${broker.label}...`;
+        
+          const failOrRetry = (reason) => {
+            if (settled || state.role !== 'player' || gen !== connectGen) return;
+            settled = true;
             clearTimeout(connectTimeout);
+        
+            if (brokerIndex + 1 < BROKERS.length) {
+              connectToHost(brokerIndex + 1);
+              return;
+            }
+        
             setStatus('Reconnecting...', 'bg-amber-400');
-            $('playerSubmitStatus').textContent = reason || 'Reconnecting to host...';
-            clearTimeout(state.reconnectTimer);
-            state.reconnectTimer = setTimeout(connectToHost, 3500);
+            $('playerSubmitStatus').textContent = reason;
+            state.reconnectTimer = setTimeout(() => connectToHost(0), 4000);
           };
-
-          try {
-            const peer = new Peer(undefined, getPeerConfig());
-            state.peer = peer;
-
-            connectTimeout = setTimeout(() => {
-              if (!settled) {
-                scheduleRetry('Timed out reaching host. Check that the host room is open, or tap Retry Connection.');
-              }
-            }, 9000);
-
-            peer.on('open', () => {
-              const targetId = toPeerId(state.roomCode);
-              const conn = peer.connect(targetId, { reliable: true });
-              state.hostConn = conn;
-
-              conn.on('open', () => {
+        
+          const connectTimeout = setTimeout(() => {
+            failOrRetry('Timed out reaching host. Check room code or tap Retry Connection.');
+          }, 8000);
+        
+          const peer = new Peer(undefined, getPeerConfig(brokerIndex));
+          state.peer = peer;
+        
+          peer.on('open', () => {
+            if (gen !== connectGen) return;
+            const targetId = toPeerId(state.roomCode);
+            const conn = peer.connect(targetId, { reliable: true, serialization: 'json' });
+            state.hostConn = conn;
+        
+            conn.on('open', () => {
+              if (gen !== connectGen) return;
+              settled = true;
+              clearTimeout(connectTimeout);
+              setStatus('Connected (P2P)', 'bg-emerald-400');
+              $('playerSubmitStatus').textContent = 'Connected — ready to submit.';
+              conn.send({ type: 'JOIN', name: state.myName });
+            });
+        
+            // Surface ICE/DTLS stalls if signaling succeeded but P2P media/data never opened
+            if (conn.peerConnection) {
+              conn.peerConnection.oniceconnectionstatechange = () => {
+                const ice = conn.peerConnection.iceConnectionState;
+                if ((ice === 'failed' || ice === 'disconnected') && !settled) {
+                  failOrRetry(`WebRTC ICE ${ice} (likely NAT/firewall blocking P2P).`);
+                }
+              };
+            }
+        
+            conn.on('data', (msg) => {
+              if (gen !== connectGen || !msg || typeof msg !== 'object') return;
+              if (msg.type === 'ROOM_STATE') renderPlayer(msg);
+              if (msg.type === 'KICKED') {
                 settled = true;
                 clearTimeout(connectTimeout);
-                setStatus('Connected (P2P)', 'bg-emerald-400');
-                $('playerSubmitStatus').textContent = 'Connected — ready to submit.';
-                conn.send({ type: 'JOIN', name: state.myName });
-                showToast(`Connected to room ${state.roomCode}!`, 'success');
-              });
-
-              conn.on('data', (msg) => {
-                if (!msg || typeof msg !== 'object') return;
-                if (msg.type === 'ROOM_STATE') {
-                  renderPlayer(msg);
-                } else if (msg.type === 'KICKED') {
-                  settled = true;
-                  clearTimeout(connectTimeout);
-                  showToast('The host removed you from the room.', 'error');
-                  resetToLobby();
-                }
-              });
-
-              conn.on('error', () => {
-                scheduleRetry('Connection error. Retrying...');
-              });
-
-              conn.on('close', () => {
-                if (state.role === 'player') {
-                  scheduleRetry('Disconnected from host. Reconnecting...');
-                }
-              });
-            });
-
-            peer.on('disconnected', () => {
-              if (state.role === 'player') {
-                scheduleRetry('Signaling disconnected. Reconnecting...');
+                showToast('The host removed you from the room.', 'error');
+                resetToLobby();
               }
             });
-
-            peer.on('error', (err) => {
-              const type = err && err.type ? err.type : 'retry';
-              const targetId = toPeerId(state.roomCode);
-              const msg = type === 'peer-unavailable'
-                ? `Room ${state.roomCode} (${targetId}) not found — confirm the host tab shows "Hosting (P2P Ready)" with that exact ID, or retry.`
-                : `Could not reach room ${state.roomCode} (${targetId}, ${type}).`;
-              scheduleRetry(msg);
-              showToast(msg, 'error');
+        
+            conn.on('error', () => failOrRetry('Data channel error.'));
+            conn.on('close', () => {
+              if (settled) failOrRetry('Disconnected from host.');
             });
-          } catch (_) {
-            scheduleRetry('WebRTC unavailable on this network. Retrying...');
-            setStatus('Offline / Fallback', 'bg-rose-400');
-          }
+          });
+        
+          peer.on('error', (err) => {
+            const type = err?.type || 'error';
+            const msg = type === 'peer-unavailable'
+              ? `Host ID ${toPeerId(state.roomCode)} not found on ${broker.label}.`
+              : `Signaling error (${type}) on ${broker.label}.`;
+            failOrRetry(msg);
+          });
         };
 
         connectToHost();
