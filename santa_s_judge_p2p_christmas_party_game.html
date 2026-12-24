@@ -1,0 +1,988 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Santa's Judge — P2P Christmas Party Game</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            display: ['Fraunces', 'Georgia', 'serif'],
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+          },
+          colors: {
+            pine: {
+              950: '#0b1f18',
+              900: '#122e24',
+              800: '#1b4335',
+              700: '#255947',
+            },
+            burgundy: {
+              900: '#4a121d',
+              800: '#6b1929',
+              700: '#8a2237',
+              600: '#a82c45',
+            },
+            cream: {
+              50: '#fdfaf3',
+              100: '#f7f0e1',
+              200: '#ede0c8',
+            },
+            gold: {
+              400: '#e6be6a',
+              500: '#d4a443',
+            },
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    body {
+      background: radial-gradient(circle at top, #1b4335 0%, #0b1f18 58%, #07140f 100%);
+      color: #fdfaf3;
+      min-height: 100vh;
+      overflow-x: hidden;
+    }
+
+    /* Subtle festive string lights across the top edge */
+    .string-lights {
+      background-image: radial-gradient(circle, currentColor 4px, transparent 5px);
+      background-size: 48px 18px;
+      height: 18px;
+      opacity: 0.75;
+    }
+
+    /* Soft snow drift animation */
+    @keyframes snowDrift {
+      0% { transform: translateY(-10vh) translateX(0); opacity: 0; }
+      15% { opacity: 0.55; }
+      85% { opacity: 0.45; }
+      100% { transform: translateY(105vh) translateX(24px); opacity: 0; }
+    }
+    .snowflake {
+      position: fixed;
+      top: -10vh;
+      pointer-events: none;
+      color: rgba(253, 250, 243, 0.5);
+      animation: snowDrift linear infinite;
+      z-index: 0;
+    }
+
+    .glass-card {
+      background: rgba(18, 46, 36, 0.78);
+      backdrop-filter: blur(12px);
+      border: 1px solid rgba(237, 224, 200, 0.16);
+    }
+
+    .glass-light {
+      background: rgba(253, 250, 243, 0.96);
+      color: #122e24;
+    }
+  </style>
+</head>
+<body class="font-sans antialiased selection:bg-gold-400/30 selection:text-cream-50">
+  <!-- Subtle decorative snow -->
+  <div id="snowContainer" aria-hidden="true"></div>
+
+  <!-- Festive string lights -->
+  <div class="relative z-10 border-b border-cream-200/10 bg-pine-950/70">
+    <div class="max-w-6xl mx-auto px-4 py-1.5 flex items-center justify-between text-xs text-cream-200/80">
+      <div class="flex items-center gap-3 overflow-hidden">
+        <span class="inline-block w-2.5 h-2.5 rounded-full bg-red-400 shadow-[0_0_8px_rgba(248,113,113,0.9)]"></span>
+        <span class="inline-block w-2.5 h-2.5 rounded-full bg-gold-400 shadow-[0_0_8px_rgba(230,190,106,0.9)]"></span>
+        <span class="inline-block w-2.5 h-2.5 rounded-full bg-emerald-300 shadow-[0_0_8px_rgba(110,231,183,0.9)]"></span>
+        <span class="inline-block w-2.5 h-2.5 rounded-full bg-rose-300 shadow-[0_0_8px_rgba(253,164,175,0.9)]"></span>
+        <span class="hidden sm:inline tracking-wide">WebRTC P2P Party Edition • No Server Storage</span>
+      </div>
+      <div id="headerStatusBadge" class="inline-flex items-center gap-2 px-2.5 py-0.5 rounded-full bg-pine-800/80 border border-cream-200/15 text-cream-100">
+        <span id="statusDot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+        <span id="statusText">Idle</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Container -->
+  <main class="relative z-10 max-w-6xl mx-auto px-4 py-6 sm:py-8">
+    <!-- Header -->
+    <header class="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-6">
+      <div>
+        <div class="inline-flex items-center gap-2 text-gold-400 text-xs font-semibold uppercase tracking-widest mb-1">
+          <span>🎄</span>
+          <span>Peer-to-Peer Party Game</span>
+        </div>
+        <h1 class="font-display text-3xl sm:text-4xl font-bold tracking-tight text-cream-50">
+          Santa's Judge
+        </h1>
+        <p class="text-cream-200/80 text-sm sm:text-base mt-1 max-w-2xl">
+          Host a room, share a short code, collect everyone's responses over WebRTC, and copy a ready-made LLM grading bundle.
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="btnResetApp" type="button" class="hidden px-3.5 py-2 rounded-xl text-sm font-medium bg-pine-800/80 hover:bg-pine-700 border border-cream-200/15 text-cream-100 transition">
+          Leave / New Role
+        </button>
+      </div>
+    </header>
+
+    <!-- Toast / Message Banner -->
+    <div id="toastBanner" class="hidden mb-5 rounded-2xl px-4 py-3 text-sm font-medium border flex items-center justify-between gap-3">
+      <span id="toastText"></span>
+      <button id="toastClose" type="button" class="text-xs opacity-75 hover:opacity-100">Dismiss</button>
+    </div>
+
+    <!-- LANDING / MODE SELECTION -->
+    <section id="lobbyView" class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <!-- Host Card -->
+      <div class="glass-card rounded-3xl p-6 sm:p-7 flex flex-col justify-between shadow-xl">
+        <div>
+          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-burgundy-800/80 border border-gold-400/30 text-gold-400 text-xs font-semibold mb-4">
+            <span>👑</span> Host Mode
+          </div>
+          <h2 class="font-display text-2xl font-bold text-cream-50 mb-2">Start a Party Room</h2>
+          <p class="text-cream-200/80 text-sm leading-relaxed mb-5">
+            Generate a short room code, customize the Christmas scenario and LLM grading rubric, monitor submissions live, and publish the AI verdict.
+          </p>
+
+          <div class="space-y-3 mb-6">
+            <label class="block text-xs font-semibold uppercase tracking-wider text-cream-200/75">
+              Host Display Name
+            </label>
+            <input id="hostNameInput" type="text" value="Host" maxlength="32"
+              class="w-full rounded-xl bg-pine-950/80 border border-cream-200/20 px-4 py-2.5 text-cream-50 placeholder-cream-200/40 focus:outline-none focus:border-gold-400"
+              placeholder="e.g., Party Host" />
+          </div>
+        </div>
+
+        <button id="btnCreateRoom" type="button"
+          class="w-full py-3.5 px-5 rounded-2xl font-semibold text-pine-950 bg-gradient-to-r from-gold-400 to-gold-500 hover:brightness-105 active:scale-[0.99] transition shadow-lg">
+          Create Room & Get Code
+        </button>
+      </div>
+
+      <!-- Player Card -->
+      <div class="glass-card rounded-3xl p-6 sm:p-7 flex flex-col justify-between shadow-xl">
+        <div>
+          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-pine-800/90 border border-cream-200/20 text-cream-100 text-xs font-semibold mb-4">
+            <span>🎁</span> Player Mode
+          </div>
+          <h2 class="font-display text-2xl font-bold text-cream-50 mb-2">Join With a Code</h2>
+          <p class="text-cream-200/80 text-sm leading-relaxed mb-5">
+            Connect directly to your host's browser via WebRTC, read the scenario, submit your best answer, and see who wins Santa's approval.
+          </p>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-6">
+            <div>
+              <label class="block text-xs font-semibold uppercase tracking-wider text-cream-200/75 mb-1.5">
+                Your Name
+              </label>
+              <input id="playerNameInput" type="text" maxlength="32"
+                class="w-full rounded-xl bg-pine-950/80 border border-cream-200/20 px-4 py-2.5 text-cream-50 placeholder-cream-200/40 focus:outline-none focus:border-gold-400"
+                placeholder="e.g., Maya" />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold uppercase tracking-wider text-cream-200/75 mb-1.5">
+                Room Code
+              </label>
+              <input id="joinCodeInput" type="text" maxlength="10"
+                class="w-full rounded-xl bg-pine-950/80 border border-cream-200/20 px-4 py-2.5 text-cream-50 uppercase tracking-widest font-mono placeholder-cream-200/40 focus:outline-none focus:border-gold-400"
+                placeholder="SJ-4K9M" />
+            </div>
+          </div>
+        </div>
+
+        <button id="btnJoinRoom" type="button"
+          class="w-full py-3.5 px-5 rounded-2xl font-semibold text-cream-50 bg-gradient-to-r from-burgundy-700 to-burgundy-600 hover:brightness-110 active:scale-[0.99] transition shadow-lg border border-gold-400/20">
+          Connect to Room
+        </button>
+      </div>
+    </section>
+
+    <!-- HOST WORKSPACE -->
+    <section id="hostView" class="hidden space-y-6">
+      <!-- Top Room Bar -->
+      <div class="glass-card rounded-3xl p-5 sm:p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div class="flex flex-wrap items-center gap-4">
+          <div>
+            <div class="text-xs uppercase tracking-wider text-cream-200/70">Room Code</div>
+            <div class="flex items-center gap-2.5 mt-0.5">
+              <span id="hostRoomCodeDisplay" class="font-mono text-2xl sm:text-3xl font-bold tracking-widest text-gold-400">------</span>
+              <button id="btnCopyCode" type="button" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-pine-800 hover:bg-pine-700 border border-cream-200/15 transition">
+                Copy Code
+              </button>
+            </div>
+          </div>
+          <div class="h-10 w-px bg-cream-200/15 hidden sm:block"></div>
+          <div>
+            <div class="text-xs uppercase tracking-wider text-cream-200/70">Round State</div>
+            <div id="hostRoundBadge" class="mt-1 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-900/70 text-emerald-200 border border-emerald-400/30">
+              Open for Submissions
+            </div>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2.5">
+          <label class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-pine-950/70 border border-cream-200/15 text-xs sm:text-sm cursor-pointer select-none">
+            <input id="demoToggle" type="checkbox" class="rounded accent-gold-400" />
+            <span>Local Demo / Simulate Players</span>
+          </label>
+          <button id="btnToggleLock" type="button" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-pine-800 hover:bg-pine-700 border border-cream-200/15 transition">
+            Lock Submissions
+          </button>
+          <button id="btnNewRound" type="button" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-burgundy-700 hover:bg-burgundy-600 transition">
+            Reset Round
+          </button>
+          <button id="btnExportJson" type="button" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-pine-950/80 hover:bg-pine-900 border border-cream-200/15 transition">
+            Export JSON
+          </button>
+        </div>
+      </div>
+
+      <!-- Main Host Grid -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <!-- Left Column: Scenario, Rubric, LLM Copy -->
+        <div class="lg:col-span-7 space-y-6">
+          <div class="glass-card rounded-3xl p-5 sm:p-6 space-y-4">
+            <div class="flex items-center justify-between">
+              <h3 class="font-display text-xl font-bold text-cream-50">Active Scenario</h3>
+              <button id="btnBroadcastScenario" type="button" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-gold-400/20 text-gold-400 border border-gold-400/40 hover:bg-gold-400/30 transition">
+                Save & Sync to Players
+              </button>
+            </div>
+            <textarea id="hostScenarioInput" rows="3"
+              class="w-full rounded-2xl bg-pine-950/80 border border-cream-200/20 p-3.5 text-sm text-cream-50 focus:outline-none focus:border-gold-400"></textarea>
+
+            <div>
+              <label class="block text-xs font-semibold uppercase tracking-wider text-cream-200/75 mb-1.5">
+                LLM Grading Instructions
+              </label>
+              <textarea id="hostRubricInput" rows="4"
+                class="w-full rounded-2xl bg-pine-950/80 border border-cream-200/20 p-3.5 text-sm text-cream-50 focus:outline-none focus:border-gold-400"></textarea>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-3 pt-1">
+              <button id="btnCopyPrompt" type="button"
+                class="flex-1 min-w-[200px] py-3 px-4 rounded-2xl font-semibold text-pine-950 bg-gradient-to-r from-gold-400 to-gold-500 hover:brightness-105 transition shadow-md">
+                📋 Copy Prompt for LLM
+              </button>
+              <button id="btnPreviewPrompt" type="button"
+                class="py-3 px-4 rounded-2xl font-semibold text-sm bg-pine-800 hover:bg-pine-700 border border-cream-200/20 transition">
+                Preview Bundle
+              </button>
+            </div>
+            <p class="text-xs text-cream-200/70">
+              Tip: Paste the copied bundle into <strong>ChatGPT</strong>, <strong>Claude</strong>, or <strong>Gemini</strong>, then paste the AI's verdict below to broadcast it to everyone.
+            </p>
+          </div>
+
+          <!-- Paste LLM Verdict Card -->
+          <div class="glass-card rounded-3xl p-5 sm:p-6 space-y-4">
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="font-display text-xl font-bold text-cream-50">Publish LLM Verdict</h3>
+              <span class="text-xs text-cream-200/70">Visible on Results Board</span>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div class="sm:col-span-1">
+                <label class="block text-xs font-semibold uppercase tracking-wider text-cream-200/75 mb-1">Winner</label>
+                <input id="verdictWinnerInput" type="text" placeholder="e.g., Maya"
+                  class="w-full rounded-xl bg-pine-950/80 border border-cream-200/20 px-3.5 py-2 text-sm text-cream-50 focus:outline-none focus:border-gold-400" />
+              </div>
+              <div class="sm:col-span-2">
+                <label class="block text-xs font-semibold uppercase tracking-wider text-cream-200/75 mb-1">AI Verdict / Notes</label>
+                <textarea id="verdictNotesInput" rows="3" placeholder="Paste the LLM's scores, commentary, and winner reasoning..."
+                  class="w-full rounded-xl bg-pine-950/80 border border-cream-200/20 p-3 text-sm text-cream-50 focus:outline-none focus:border-gold-400"></textarea>
+              </div>
+            </div>
+            <button id="btnPublishVerdict" type="button"
+              class="px-5 py-2.5 rounded-xl text-sm font-semibold bg-gradient-to-r from-burgundy-700 to-burgundy-600 hover:brightness-110 transition border border-gold-400/20">
+              🏆 Broadcast Results to Room
+            </button>
+          </div>
+        </div>
+
+        <!-- Right Column: Players & Submissions -->
+        <div class="lg:col-span-5 space-y-6">
+          <div class="glass-card rounded-3xl p-5 sm:p-6">
+            <div class="flex items-center justify-between mb-4">
+              <h3 class="font-display text-xl font-bold text-cream-50">Players & Submissions</h3>
+              <span id="hostSubmissionCounter" class="px-2.5 py-1 rounded-full text-xs font-semibold bg-pine-800 text-gold-400 border border-gold-400/25">
+                0 / 0 submitted
+              </span>
+            </div>
+            <div id="hostPlayersList" class="space-y-3">
+              <div class="text-sm text-cream-200/60 italic py-6 text-center rounded-2xl bg-pine-950/50 border border-cream-200/10">
+                Waiting for players to join with code <span id="hostEmptyCode" class="font-mono text-gold-400"></span>, or toggle Local Demo above.
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Results Board (Host) -->
+      <div id="hostResultsBoard" class="hidden glass-light rounded-3xl p-6 sm:p-7 shadow-2xl border-2 border-gold-400/70">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-burgundy-800 text-gold-400 text-xs font-bold uppercase tracking-wider">
+            🏆 Official AI Verdict
+          </div>
+          <div id="hostVerdictWinner" class="font-display text-xl sm:text-2xl font-bold text-burgundy-800"></div>
+        </div>
+        <div id="hostVerdictText" class="whitespace-pre-wrap text-sm sm:text-base text-pine-900 leading-relaxed"></div>
+      </div>
+    </section>
+
+    <!-- PLAYER WORKSPACE -->
+    <section id="playerView" class="hidden space-y-6">
+      <div class="glass-card rounded-3xl p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <div class="text-xs uppercase tracking-wider text-cream-200/70">Connected to Room</div>
+          <div class="flex items-center gap-3 mt-0.5">
+            <span id="playerRoomCodeDisplay" class="font-mono text-2xl font-bold tracking-widest text-gold-400">------</span>
+            <span id="playerRoundBadge" class="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-900/70 text-emerald-200 border border-emerald-400/30">
+              Open
+            </span>
+          </div>
+        </div>
+        <div class="text-right">
+          <div class="text-xs text-cream-200/70">Playing as</div>
+          <div id="playerNameDisplay" class="font-semibold text-cream-50"></div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-7 glass-card rounded-3xl p-5 sm:p-6 space-y-4">
+          <div class="text-xs font-semibold uppercase tracking-widest text-gold-400">Current Scenario</div>
+          <p id="playerScenarioText" class="font-display text-xl sm:text-2xl text-cream-50 leading-snug bg-pine-950/60 p-4 rounded-2xl border border-cream-200/10">
+            Waiting for host scenario...
+          </p>
+
+          <div>
+            <label class="block text-xs font-semibold uppercase tracking-wider text-cream-200/75 mb-1.5">
+              Your Response
+            </label>
+            <textarea id="playerResponseInput" rows="5"
+              placeholder="Write how you respond to Santa..."
+              class="w-full rounded-2xl bg-pine-950/80 border border-cream-200/20 p-4 text-sm sm:text-base text-cream-50 focus:outline-none focus:border-gold-400"></textarea>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <span id="playerSubmitStatus" class="text-xs text-cream-200/75">Not submitted yet</span>
+            <button id="btnSubmitResponse" type="button"
+              class="px-6 py-3 rounded-2xl font-semibold text-pine-950 bg-gradient-to-r from-gold-400 to-gold-500 hover:brightness-105 transition shadow-md">
+              Submit Response
+            </button>
+          </div>
+        </div>
+
+        <div class="lg:col-span-5 glass-card rounded-3xl p-5 sm:p-6">
+          <h3 class="font-display text-xl font-bold text-cream-50 mb-3">Room Status</h3>
+          <div id="playerRosterList" class="space-y-2.5"></div>
+        </div>
+      </div>
+
+      <!-- Results Board (Player) -->
+      <div id="playerResultsBoard" class="hidden glass-light rounded-3xl p-6 sm:p-7 shadow-2xl border-2 border-gold-400/70">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-burgundy-800 text-gold-400 text-xs font-bold uppercase tracking-wider">
+            🏆 Official AI Verdict
+          </div>
+          <div id="playerVerdictWinner" class="font-display text-xl sm:text-2xl font-bold text-burgundy-800"></div>
+        </div>
+        <div id="playerVerdictText" class="whitespace-pre-wrap text-sm sm:text-base text-pine-900 leading-relaxed"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- LLM Prompt Preview Modal -->
+  <div id="promptModal" class="hidden fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="glass-card rounded-3xl max-w-2xl w-full p-6 space-y-4 border border-gold-400/30 shadow-2xl">
+      <div class="flex items-center justify-between">
+        <h3 class="font-display text-xl font-bold text-cream-50">LLM Grading Prompt Preview</h3>
+        <button id="btnCloseModal" type="button" class="px-3 py-1 rounded-xl text-xs bg-pine-800 hover:bg-pine-700">Close</button>
+      </div>
+      <textarea id="promptPreviewTextarea" rows="14" readonly
+        class="w-full rounded-2xl bg-pine-950/90 border border-cream-200/15 p-4 text-xs sm:text-sm font-mono text-cream-100 focus:outline-none"></textarea>
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <span class="text-xs text-cream-200/70">Paste into ChatGPT, Claude, or Gemini.</span>
+        <button id="btnModalCopy" type="button"
+          class="px-5 py-2.5 rounded-xl text-sm font-semibold text-pine-950 bg-gradient-to-r from-gold-400 to-gold-500 hover:brightness-105 transition">
+          Copy Bundle
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      // Default prompts
+      const DEFAULT_SCENARIO =
+        'Santa Claus has just asked to borrow your car saying he needs it because the sleigh broke a strut. What do you do?';
+
+      const DEFAULT_RUBRIC =
+        'You are Santa\'s Judge at a Christmas party. Grade each player\'s response on humor, creativity, and in-character voice. ' +
+        'Give each player a score out of 10 and a 1-sentence roast or compliment, then declare a single overall winner and explain why.';
+
+      // Application state
+      const state = {
+        role: null, // 'host' | 'player'
+        roomCode: '',
+        myName: '',
+        peer: null,
+        connections: new Map(), // host: peerId -> DataConnection
+        hostConn: null, // player: DataConnection
+        reconnectTimer: null,
+        isLocked: false,
+        scenario: DEFAULT_SCENARIO,
+        rubric: DEFAULT_RUBRIC,
+        players: [], // { id, name, response, submittedAt, isDemo }
+        verdict: { winner: '', notes: '', publishedAt: null },
+        demoEnabled: false,
+      };
+
+      // DOM helpers
+      const $ = (id) => document.getElementById(id);
+
+      function showToast(msg, type = 'info') {
+        const banner = $('toastBanner');
+        const text = $('toastText');
+        text.textContent = msg;
+        banner.className = 'mb-5 rounded-2xl px-4 py-3 text-sm font-medium border flex items-center justify-between gap-3 ';
+        if (type === 'error') {
+          banner.className += 'bg-burgundy-900/90 border-rose-400/40 text-rose-100';
+        } else if (type === 'success') {
+          banner.className += 'bg-emerald-950/90 border-emerald-400/40 text-emerald-100';
+        } else {
+          banner.className += 'bg-pine-900/90 border-gold-400/40 text-cream-100';
+        }
+        banner.classList.remove('hidden');
+      }
+
+      function setStatus(label, colorClass) {
+        $('statusText').textContent = label;
+        $('statusDot').className = `w-2 h-2 rounded-full ${colorClass}`;
+      }
+
+      function copyToClipboard(text, successMsg = 'Copied to clipboard!') {
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          document.body.removeChild(ta);
+          showToast(successMsg, 'success');
+        } catch (err) {
+          showToast('Copy failed. Use the Preview Bundle modal to copy manually.', 'error');
+        }
+      }
+
+      function generateRoomCode() {
+        const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+        let code = '';
+        for (let i = 0; i < 6; i++) {
+          code += chars[Math.floor(Math.random() * chars.length)];
+        }
+        return `${code.slice(0, 2)}-${code.slice(2)}`;
+      }
+
+      function normalizeCode(raw) {
+        const clean = (raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+        if (clean.length <= 2) return clean;
+        return `${clean.slice(0, 2)}-${clean.slice(2, 6)}`;
+      }
+
+      function toPeerId(code) {
+        return `santas-judge-${code.replace(/[^A-Z0-9]/g, '').toLowerCase()}`;
+      }
+
+      function escapeHtml(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      // Build LLM Prompt bundle
+      function buildLlmPrompt() {
+        const lines = [
+          '=== GRADING INSTRUCTIONS ===',
+          state.rubric.trim() || DEFAULT_RUBRIC,
+          '',
+          '=== SCENARIO ===',
+          state.scenario.trim() || DEFAULT_SCENARIO,
+          '',
+          '=== PLAYER RESPONSES ===',
+        ];
+
+        if (state.players.length === 0) {
+          lines.push('(No players have joined yet.)');
+        } else {
+          state.players.forEach((p, idx) => {
+            const ans = p.response && p.response.trim() ? p.response.trim() : '[No response submitted yet]';
+            lines.push(`${idx + 1}. ${p.name}: "${ans}"`);
+          });
+        }
+
+        return lines.join('\n');
+      }
+
+      // Host broadcast helper
+      function broadcastRoomState() {
+        if (state.role !== 'host') return;
+        const payload = {
+          type: 'ROOM_STATE',
+          scenario: state.scenario,
+          isLocked: state.isLocked,
+          roster: state.players.map((p) => ({
+            id: p.id,
+            name: p.name,
+            submitted: Boolean(p.response && p.response.trim()),
+          })),
+          verdict: state.verdict,
+        };
+        state.connections.forEach((conn) => {
+          if (conn && conn.open) {
+            try { conn.send(payload); } catch (_) {}
+          }
+        });
+        renderHost();
+      }
+
+      // Demo players simulation
+      function syncDemoPlayers(enabled) {
+        state.demoEnabled = enabled;
+        const demoTemplates = [
+          { id: 'demo-maya', name: 'Maya (Demo)', response: 'Hand over the keys immediately and ask if he needs a jump-start too—you do not argue logistics with Santa on Christmas Eve.' },
+          { id: 'demo-leo', name: 'Leo (Demo)', response: 'Ask how a sack of presents fits in a compact sedan, check his insurance, and draft a strict mileage limit.' },
+          { id: 'demo-priya', name: 'Priya (Demo)', response: 'Ask where the reindeer are waiting and demand shotgun so I can see how the magic actually works.' },
+          { id: 'demo-sam', name: 'Sam (Demo)', response: 'He can take it if he leaves the sleigh in my driveway, refills the tank, and throws in a few extra gifts.' },
+        ];
+
+        if (enabled) {
+          demoTemplates.forEach((d) => {
+            if (!state.players.some((p) => p.id === d.id)) {
+              state.players.push({ ...d, submittedAt: Date.now(), isDemo: true });
+            }
+          });
+          showToast('Simulated 4 demo players for local testing.', 'info');
+        } else {
+          state.players = state.players.filter((p) => !p.isDemo);
+        }
+        broadcastRoomState();
+      }
+
+      // Render Host View
+      function renderHost() {
+        $('hostRoomCodeDisplay').textContent = state.roomCode;
+        $('hostEmptyCode').textContent = state.roomCode;
+
+        const lockBadge = $('hostRoundBadge');
+        if (state.isLocked) {
+          lockBadge.textContent = 'Submissions Locked';
+          lockBadge.className = 'mt-1 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-burgundy-800 text-rose-200 border border-rose-400/30';
+          $('btnToggleLock').textContent = 'Unlock Submissions';
+        } else {
+          lockBadge.textContent = 'Open for Submissions';
+          lockBadge.className = 'mt-1 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-900/70 text-emerald-200 border border-emerald-400/30';
+          $('btnToggleLock').textContent = 'Lock Submissions';
+        }
+
+        const total = state.players.length;
+        const submitted = state.players.filter((p) => p.response && p.response.trim()).length;
+        $('hostSubmissionCounter').textContent = `${submitted} / ${total} submitted`;
+
+        const list = $('hostPlayersList');
+        if (total === 0) {
+          list.innerHTML = `<div class="text-sm text-cream-200/60 italic py-6 text-center rounded-2xl bg-pine-950/50 border border-cream-200/10">
+            Waiting for players to join with code <span class="font-mono text-gold-400">${escapeHtml(state.roomCode)}</span>, or toggle Local Demo above.
+          </div>`;
+        } else {
+          list.innerHTML = state.players.map((p) => {
+            const hasResp = Boolean(p.response && p.response.trim());
+            return `
+              <div class="rounded-2xl bg-pine-950/75 border border-cream-200/15 p-3.5 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2">
+                    <span class="font-semibold text-cream-50">${escapeHtml(p.name)}</span>
+                    ${p.isDemo ? '<span class="text-[10px] px-2 py-0.5 rounded-full bg-pine-800 text-cream-200/80">DEMO</span>' : ''}
+                  </div>
+                  <div class="flex items-center gap-2">
+                    <span class="text-xs px-2.5 py-0.5 rounded-full font-medium ${hasResp ? 'bg-emerald-900/80 text-emerald-200' : 'bg-amber-950/80 text-amber-200'}">
+                      ${hasResp ? 'Submitted' : 'Typing...'}
+                    </span>
+                    <button type="button" data-kick-id="${escapeHtml(p.id)}"
+                      class="kick-btn text-xs px-2 py-1 rounded-lg bg-burgundy-900/80 hover:bg-burgundy-700 text-rose-200 transition">
+                      Remove
+                    </button>
+                  </div>
+                </div>
+                <p class="text-sm text-cream-100/90 whitespace-pre-wrap">${hasResp ? escapeHtml(p.response) : '<span class="italic text-cream-200/45">No response yet</span>'}</p>
+              </div>
+            `;
+          }).join('');
+
+          list.querySelectorAll('.kick-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+              const targetId = btn.getAttribute('data-kick-id');
+              const conn = state.connections.get(targetId);
+              if (conn && conn.open) {
+                try { conn.send({ type: 'KICKED' }); conn.close(); } catch (_) {}
+              }
+              state.connections.delete(targetId);
+              state.players = state.players.filter((p) => p.id !== targetId);
+              broadcastRoomState();
+              showToast('Removed player from room.', 'info');
+            });
+          });
+        }
+
+        // Verdict board
+        if (state.verdict && state.verdict.publishedAt) {
+          $('hostResultsBoard').classList.remove('hidden');
+          $('hostVerdictWinner').textContent = state.verdict.winner ? `Winner: ${state.verdict.winner}` : '';
+          $('hostVerdictText').textContent = state.verdict.notes || '';
+        } else {
+          $('hostResultsBoard').classList.add('hidden');
+        }
+      }
+
+      // Render Player View
+      function renderPlayer(remoteState) {
+        $('playerRoomCodeDisplay').textContent = state.roomCode;
+        $('playerNameDisplay').textContent = state.myName;
+        $('playerScenarioText').textContent = remoteState.scenario || DEFAULT_SCENARIO;
+
+        const badge = $('playerRoundBadge');
+        if (remoteState.isLocked) {
+          badge.textContent = 'Locked by Host';
+          badge.className = 'px-3 py-1 rounded-full text-xs font-semibold bg-burgundy-800 text-rose-200 border border-rose-400/30';
+          $('playerResponseInput').disabled = true;
+          $('btnSubmitResponse').disabled = true;
+          $('btnSubmitResponse').classList.add('opacity-50', 'cursor-not-allowed');
+        } else {
+          badge.textContent = 'Open';
+          badge.className = 'px-3 py-1 rounded-full text-xs font-semibold bg-emerald-900/70 text-emerald-200 border border-emerald-400/30';
+          $('playerResponseInput').disabled = false;
+          $('btnSubmitResponse').disabled = false;
+          $('btnSubmitResponse').classList.remove('opacity-50', 'cursor-not-allowed');
+        }
+
+        const roster = remoteState.roster || [];
+        $('playerRosterList').innerHTML = roster.map((r) => `
+          <div class="flex items-center justify-between rounded-xl bg-pine-950/70 border border-cream-200/10 px-3.5 py-2.5 text-sm">
+            <span class="font-medium text-cream-50">${escapeHtml(r.name)}</span>
+            <span class="text-xs px-2.5 py-0.5 rounded-full ${r.submitted ? 'bg-emerald-900/80 text-emerald-200' : 'bg-pine-800 text-cream-200/70'}">
+              ${r.submitted ? 'Submitted' : 'Thinking...'}
+            </span>
+          </div>
+        `).join('');
+
+        if (remoteState.verdict && remoteState.verdict.publishedAt) {
+          $('playerResultsBoard').classList.remove('hidden');
+          $('playerVerdictWinner').textContent = remoteState.verdict.winner ? `Winner: ${remoteState.verdict.winner}` : '';
+          $('playerVerdictText').textContent = remoteState.verdict.notes || '';
+        } else {
+          $('playerResultsBoard').classList.add('hidden');
+        }
+      }
+
+      // Start Host PeerJS
+      function startHost() {
+        cleanupPeer();
+        state.role = 'host';
+        state.myName = ($('hostNameInput').value || 'Host').trim();
+        state.roomCode = generateRoomCode();
+        state.isLocked = false;
+        state.players = [];
+        state.verdict = { winner: '', notes: '', publishedAt: null };
+
+        $('hostScenarioInput').value = state.scenario;
+        $('hostRubricInput').value = state.rubric;
+
+        $('lobbyView').classList.add('hidden');
+        $('playerView').classList.add('hidden');
+        $('hostView').classList.remove('hidden');
+        $('btnResetApp').classList.remove('hidden');
+
+        setStatus('Connecting...', 'bg-amber-400');
+        renderHost();
+
+        if (typeof Peer === 'undefined') {
+          setStatus('Offline / Fallback', 'bg-rose-400');
+          showToast('PeerJS failed to load. You can still use Local Demo mode and export JSON.', 'error');
+          return;
+        }
+
+        try {
+          const peer = new Peer(toPeerId(state.roomCode), { debug: 0 });
+          state.peer = peer;
+
+          peer.on('open', () => {
+            setStatus('Hosting (P2P Ready)', 'bg-emerald-400');
+            showToast(`Room ${state.roomCode} is live! Share the code with your guests.`, 'success');
+          });
+
+          peer.on('connection', (conn) => {
+            state.connections.set(conn.peer, conn);
+            conn.on('data', (msg) => {
+              if (!msg || typeof msg !== 'object') return;
+              if (msg.type === 'JOIN') {
+                const existing = state.players.find((p) => p.id === conn.peer);
+                if (!existing) {
+                  state.players.push({
+                    id: conn.peer,
+                    name: (msg.name || 'Guest').slice(0, 32),
+                    response: '',
+                    submittedAt: null,
+                    isDemo: false,
+                  });
+                } else {
+                  existing.name = (msg.name || existing.name).slice(0, 32);
+                }
+                broadcastRoomState();
+              } else if (msg.type === 'SUBMIT_RESPONSE') {
+                if (state.isLocked) return;
+                const player = state.players.find((p) => p.id === conn.peer);
+                if (player) {
+                  player.response = String(msg.response || '').slice(0, 1500);
+                  player.submittedAt = Date.now();
+                  broadcastRoomState();
+                }
+              }
+            });
+
+            conn.on('close', () => {
+              state.connections.delete(conn.peer);
+              state.players = state.players.filter((p) => p.id !== conn.peer);
+              broadcastRoomState();
+            });
+          });
+
+          peer.on('error', (err) => {
+            setStatus('Offline / Fallback', 'bg-rose-400');
+            showToast(`P2P notice: ${err.type || 'connection issue'}. Local Demo & Export still work.`, 'error');
+          });
+        } catch (err) {
+          setStatus('Offline / Fallback', 'bg-rose-400');
+          showToast('Could not initialize WebRTC peer.', 'error');
+        }
+      }
+
+      // Start Player PeerJS
+      function startPlayer() {
+        const name = ($('playerNameInput').value || '').trim();
+        const code = normalizeCode($('joinCodeInput').value);
+        if (!name) {
+          showToast('Please enter your name before joining.', 'error');
+          return;
+        }
+        if (code.length < 5) {
+          showToast('Please enter a valid room code (e.g., SJ-4K9M).', 'error');
+          return;
+        }
+
+        cleanupPeer();
+        state.role = 'player';
+        state.myName = name;
+        state.roomCode = code;
+
+        $('lobbyView').classList.add('hidden');
+        $('hostView').classList.add('hidden');
+        $('playerView').classList.remove('hidden');
+        $('btnResetApp').classList.remove('hidden');
+
+        setStatus('Connecting...', 'bg-amber-400');
+        renderPlayer({ scenario: DEFAULT_SCENARIO, isLocked: false, roster: [], verdict: null });
+
+        if (typeof Peer === 'undefined') {
+          setStatus('Offline / Fallback', 'bg-rose-400');
+          showToast('PeerJS library unavailable.', 'error');
+          return;
+        }
+
+        const connectToHost = () => {
+          try {
+            const peer = new Peer(undefined, { debug: 0 });
+            state.peer = peer;
+
+            peer.on('open', () => {
+              const conn = peer.connect(toPeerId(state.roomCode), { reliable: true });
+              state.hostConn = conn;
+
+              conn.on('open', () => {
+                setStatus('Connected (P2P)', 'bg-emerald-400');
+                conn.send({ type: 'JOIN', name: state.myName });
+                showToast(`Connected to room ${state.roomCode}!`, 'success');
+              });
+
+              conn.on('data', (msg) => {
+                if (!msg || typeof msg !== 'object') return;
+                if (msg.type === 'ROOM_STATE') {
+                  renderPlayer(msg);
+                } else if (msg.type === 'KICKED') {
+                  showToast('The host removed you from the room.', 'error');
+                  resetToLobby();
+                }
+              });
+
+              conn.on('close', () => {
+                if (state.role === 'player') {
+                  setStatus('Reconnecting...', 'bg-amber-400');
+                  clearTimeout(state.reconnectTimer);
+                  state.reconnectTimer = setTimeout(connectToHost, 2500);
+                }
+              });
+            });
+
+            peer.on('error', (err) => {
+              setStatus('Reconnecting...', 'bg-amber-400');
+              showToast(`Could not reach room ${state.roomCode} (${err.type || 'retry'}).`, 'error');
+            });
+          } catch (_) {
+            setStatus('Offline / Fallback', 'bg-rose-400');
+          }
+        };
+
+        connectToHost();
+      }
+
+      function cleanupPeer() {
+        clearTimeout(state.reconnectTimer);
+        if (state.hostConn) {
+          try { state.hostConn.close(); } catch (_) {}
+          state.hostConn = null;
+        }
+        state.connections.forEach((c) => {
+          try { c.close(); } catch (_) {}
+        });
+        state.connections.clear();
+        if (state.peer) {
+          try { state.peer.destroy(); } catch (_) {}
+          state.peer = null;
+        }
+      }
+
+      function resetToLobby() {
+        cleanupPeer();
+        state.role = null;
+        state.players = [];
+        $('demoToggle').checked = false;
+        $('hostView').classList.add('hidden');
+        $('playerView').classList.add('hidden');
+        $('btnResetApp').classList.add('hidden');
+        $('lobbyView').classList.remove('hidden');
+        setStatus('Idle', 'bg-amber-400');
+      }
+
+      // Wire events
+      $('toastClose').addEventListener('click', () => $('toastBanner').classList.add('hidden'));
+      $('btnResetApp').addEventListener('click', resetToLobby);
+      $('btnCreateRoom').addEventListener('click', startHost);
+      $('btnJoinRoom').addEventListener('click', startPlayer);
+
+      $('btnCopyCode').addEventListener('click', () => copyToClipboard(state.roomCode, 'Room code copied!'));
+
+      $('demoToggle').addEventListener('change', (e) => syncDemoPlayers(e.target.checked));
+
+      $('btnToggleLock').addEventListener('click', () => {
+        state.isLocked = !state.isLocked;
+        broadcastRoomState();
+      });
+
+      $('btnNewRound').addEventListener('click', () => {
+        state.isLocked = false;
+        state.verdict = { winner: '', notes: '', publishedAt: null };
+        state.players.forEach((p) => { p.response = ''; p.submittedAt = null; });
+        $('verdictWinnerInput').value = '';
+        $('verdictNotesInput').value = '';
+        broadcastRoomState();
+        showToast('Started a fresh round! Responses cleared.', 'info');
+      });
+
+      $('btnBroadcastScenario').addEventListener('click', () => {
+        state.scenario = ($('hostScenarioInput').value || DEFAULT_SCENARIO).trim();
+        state.rubric = ($('hostRubricInput').value || DEFAULT_RUBRIC).trim();
+        broadcastRoomState();
+        showToast('Scenario synced to all connected players.', 'success');
+      });
+
+      $('btnCopyPrompt').addEventListener('click', () => {
+        state.scenario = ($('hostScenarioInput').value || DEFAULT_SCENARIO).trim();
+        state.rubric = ($('hostRubricInput').value || DEFAULT_RUBRIC).trim();
+        copyToClipboard(buildLlmPrompt(), 'Copied LLM grading bundle to clipboard!');
+      });
+
+      $('btnPreviewPrompt').addEventListener('click', () => {
+        state.scenario = ($('hostScenarioInput').value || DEFAULT_SCENARIO).trim();
+        state.rubric = ($('hostRubricInput').value || DEFAULT_RUBRIC).trim();
+        $('promptPreviewTextarea').value = buildLlmPrompt();
+        $('promptModal').classList.remove('hidden');
+      });
+
+      $('btnCloseModal').addEventListener('click', () => $('promptModal').classList.add('hidden'));
+      $('btnModalCopy').addEventListener('click', () => copyToClipboard($('promptPreviewTextarea').value, 'Copied LLM bundle!'));
+
+      $('btnExportJson').addEventListener('click', () => {
+        const bundle = {
+          roomCode: state.roomCode,
+          exportedAt: new Date().toISOString(),
+          scenario: state.scenario,
+          rubric: state.rubric,
+          players: state.players,
+          verdict: state.verdict,
+        };
+        copyToClipboard(JSON.stringify(bundle, null, 2), 'Exported room JSON to clipboard!');
+      });
+
+      $('btnPublishVerdict').addEventListener('click', () => {
+        state.verdict = {
+          winner: ($('verdictWinnerInput').value || '').trim(),
+          notes: ($('verdictNotesInput').value || '').trim(),
+          publishedAt: Date.now(),
+        };
+        broadcastRoomState();
+        showToast('Broadcasted LLM verdict to the room!', 'success');
+      });
+
+      $('btnSubmitResponse').addEventListener('click', () => {
+        const resp = ($('playerResponseInput').value || '').trim();
+        if (!resp) {
+          showToast('Write a response before submitting.', 'error');
+          return;
+        }
+        if (state.hostConn && state.hostConn.open) {
+          state.hostConn.send({ type: 'SUBMIT_RESPONSE', response: resp });
+          $('playerSubmitStatus').textContent = 'Submitted! You can edit until the host locks.';
+          showToast('Response sent to the host!', 'success');
+        } else {
+          showToast('Not connected to host yet. Reconnecting...', 'error');
+        }
+      });
+
+      // Subtle snowflakes
+      const snowContainer = $('snowContainer');
+      for (let i = 0; i < 18; i++) {
+        const flake = document.createElement('div');
+        flake.className = 'snowflake';
+        flake.textContent = '❄';
+        flake.style.left = `${Math.random() * 100}%`;
+        flake.style.fontSize = `${10 + Math.random() * 10}px`;
+        flake.style.animationDuration = `${12 + Math.random() * 14}s`;
+        flake.style.animationDelay = `${-Math.random() * 16}s`;
+        snowContainer.appendChild(flake);
+      }
+    })();
+  </script>
+</body>
+</html>
