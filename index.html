@@ -565,7 +565,17 @@
         for (let i = 0; i < 6; i++) {
           code += chars[Math.floor(Math.random() * chars.length)];
         }
-        return `${code.slice(0, 2)}-${code.slice(2)}`;
+        return normalizeCode(code);
+      }
+
+      function normalizeCode(raw) {
+        const clean = (raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+        if (clean.length <= 2) return clean;
+        return `${clean.slice(0, 2)}-${clean.slice(2)}`;
+      }
+
+      function toPeerId(code) {
+        return `santas-judge-${normalizeCode(code).replace(/[^A-Z0-9]/g, '').toLowerCase()}`;
       }
 
       function normalizeCode(raw) {
@@ -1383,7 +1393,8 @@
             }, 9000);
 
             peer.on('open', () => {
-              const conn = peer.connect(toPeerId(state.roomCode), { reliable: true });
+              const targetId = toPeerId(state.roomCode);
+              const conn = peer.connect(targetId, { reliable: true });
               state.hostConn = conn;
 
               conn.on('open', () => {
@@ -1426,8 +1437,9 @@
 
             peer.on('error', (err) => {
               const type = err && err.type ? err.type : 'retry';
+              const targetId = toPeerId(state.roomCode);
               const msg = type === 'peer-unavailable'
-                ? `Room ${state.roomCode} not found yet (host may have closed or changed codes).`
+                ? `Room ${state.roomCode} (${targetId}) not found yet — make sure the host tab is still open and on the same PeerJS server.`
                 : `Could not reach room ${state.roomCode} (${type}).`;
               scheduleRetry(msg);
               showToast(msg, 'error');
