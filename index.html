@@ -1571,6 +1571,8 @@
         state.scenario = text;
         renderScenarioSelect(text);
         showToast('Scenario saved to your selectable list!', 'success');
+      });
+
       if ($('btnBroadcastScenario')) {
         $('btnBroadcastScenario').addEventListener('click', () => {
           state.scenario = ($('hostScenarioInput').value || DEFAULT_SCENARIO).trim();
