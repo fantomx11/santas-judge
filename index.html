@@ -1474,6 +1474,15 @@
       $('btnResetApp').addEventListener('click', resetToLobby);
       $('btnCreateRoom').addEventListener('click', startHost);
       $('btnJoinRoom').addEventListener('click', startPlayer);
+      $('btnToggleQr').addEventListener('click', () => {
+        const panel = $('qrPanel');
+        const isHidden = panel.classList.contains('hidden');
+        panel.classList.toggle('hidden', !isHidden);
+        $('btnToggleQr').textContent = isHidden ? 'Hide QR' : 'Show QR';
+        if (isHidden) {
+          renderHostQrCode();
+        }
+      });
       $('btnRetryConnect').addEventListener('click', () => {
         if (state.role === 'player' && state.roomCode && state.myName) {
           showToast(`Retrying connection to ${state.roomCode}...`, 'info');
