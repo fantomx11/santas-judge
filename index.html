@@ -1597,22 +1597,6 @@
       $('btnCloseModal').addEventListener('click', () => $('promptModal').classList.add('hidden'));
       $('btnModalCopy').addEventListener('click', () => copyToClipboard($('promptPreviewTextarea').value, 'Copied LLM bundle!'));
 
-      $('btnExportJson').addEventListener('click', () => {
-        const bundle = {
-          roomCode: state.roomCode,
-          exportedAt: new Date().toISOString(),
-          scenario: state.scenario,
-          rubric: state.rubric,
-          players: state.players,
-          verdict: state.verdict,
-        };
-        copyToClipboard(JSON.stringify(bundle, null, 2), 'Exported room JSON to clipboard!');
-      });
-
-      $('btnPublishVerdict').addEventListener('click', () => {
-        state.verdict = {
-          winner: ($('verdictWinnerInput').value || '').trim(),
-          notes: ($('verdictNotesInput').value || '').trim(),
       if ($('btnExportJson')) {
         $('btnExportJson').addEventListener('click', () => {
           const bundle = {
@@ -1626,6 +1610,23 @@
           copyToClipboard(JSON.stringify(bundle, null, 2), 'Exported room JSON to clipboard!');
         });
       }
+
+      $('btnPublishVerdict').addEventListener('click', () => {
+        state.verdict = {
+          winner: ($('verdictWinnerInput').value || '').trim(),
+          notes: ($('verdictNotesInput').value || '').trim(),
+          publishedAt: Date.now(),
+        };
+        broadcastRoomState();
+        showToast('Verdict broadcast to the room!', 'success');
+      });
+
+      $('btnSubmitResponse').addEventListener('click', () => {
+        const resp = ($('playerResponseInput').value || '').trim();
+        if (!resp) {
+          showToast('Please write a response before submitting.', 'error');
+          return;
+        }
         if (state.hostConn && state.hostConn.open) {
           state.hostConn.send({ type: 'SUBMIT_RESPONSE', response: resp });
           $('playerSubmitStatus').textContent = 'Submitted! You can edit until the host locks.';
