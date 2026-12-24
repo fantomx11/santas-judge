@@ -225,7 +225,38 @@
             <div id="hostSignalingNotice" class="mt-2 text-xs text-amber-200/90 bg-pine-950/70 border border-amber-400/25 rounded-xl px-3 py-2">
               Registering room with signaling broker... Players will see "not found" until this says Hosting (P2P Ready).
             </div>
-            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+            <div class="flex flex-wrap items-center gap-2 mt-2">
+              <span id="hostRoundBadge" class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-900/70 text-emerald-200 border border-emerald-400/30">
+                Open for Submissions
+              </span>
+              <button id="btnToggleLock" type="button" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-pine-800 hover:bg-pine-700 border border-cream-200/15 transition">
+                Lock Submissions
+              </button>
+              <button id="btnToggleQr" type="button" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-pine-800 hover:bg-pine-700 border border-cream-200/15 transition">
+                Show QR
+              </button>
+              <button id="btnBroadcastScenario" type="button" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-pine-800 hover:bg-pine-700 border border-cream-200/15 transition">
+                Sync Scenario
+              </button>
+              <button id="btnExportJson" type="button" class="px-3 py-1.5 rounded-xl text-xs font-semibold bg-pine-800 hover:bg-pine-700 border border-cream-200/15 transition">
+                Export JSON
+              </button>
+              <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold bg-pine-950/70 border border-cream-200/15 cursor-pointer">
+                <input id="demoToggle" type="checkbox" class="rounded accent-gold-400" />
+                <span>Local Demo</span>
+              </label>
+            </div>
+            <div id="qrPanel" class="hidden mt-3 rounded-2xl bg-cream-50 text-pine-900 p-4 border border-gold-400/40 flex flex-col sm:flex-row items-center gap-4">
+              <canvas id="qrCanvas" width="180" height="180" class="rounded-xl border border-pine-900/15 bg-cream-50 shrink-0"></canvas>
+              <div class="space-y-2 text-xs min-w-0 flex-1">
+                <div class="font-bold uppercase tracking-wider text-burgundy-800">Scan to Join Room</div>
+                <div id="qrJoinUrlText" class="font-mono break-all bg-cream-100 p-2 rounded-lg border border-pine-900/10"></div>
+                <div id="qrFallbackNote" class="hidden text-burgundy-700 font-medium">
+                  Join link is longer than Version 6 QR capacity; share the room code or link manually.
+                </div>
+              </div>
+            </div>
+            <div class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 mt-3">
               <label for="hostScenarioSelect" class="sr-only">Choose a scenario</label>
               <select id="hostScenarioSelect"
                 class="flex-1 rounded-xl bg-pine-950/80 border border-cream-200/20 px-3.5 py-2.5 text-sm text-cream-50 focus:outline-none focus:border-gold-400">
@@ -1104,13 +1135,17 @@
 
         const lockBadge = $('hostRoundBadge');
         if (state.isLocked) {
-          lockBadge.textContent = 'Submissions Locked';
-          lockBadge.className = 'mt-1 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-burgundy-800 text-rose-200 border border-rose-400/30';
-          $('btnToggleLock').textContent = 'Unlock Submissions';
+          if (lockBadge) {
+            lockBadge.textContent = 'Submissions Locked';
+            lockBadge.className = 'mt-1 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-burgundy-800 text-rose-200 border border-rose-400/30';
+          }
+          if ($('btnToggleLock')) $('btnToggleLock').textContent = 'Unlock Submissions';
         } else {
-          lockBadge.textContent = 'Open for Submissions';
-          lockBadge.className = 'mt-1 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-900/70 text-emerald-200 border border-emerald-400/30';
-          $('btnToggleLock').textContent = 'Lock Submissions';
+          if (lockBadge) {
+            lockBadge.textContent = 'Open for Submissions';
+            lockBadge.className = 'mt-1 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-900/70 text-emerald-200 border border-emerald-400/30';
+          }
+          if ($('btnToggleLock')) $('btnToggleLock').textContent = 'Lock Submissions';
         }
 
         const total = state.players.length;
@@ -1470,7 +1505,7 @@
         cleanupPeer();
         state.role = null;
         state.players = [];
-        $('demoToggle').checked = false;
+        if ($('demoToggle')) $('demoToggle').checked = false;
         $('hostView').classList.add('hidden');
         $('playerView').classList.add('hidden');
         $('btnResetApp').classList.add('hidden');
@@ -1487,15 +1522,30 @@
         startHost(true, true);
       });
       $('btnJoinRoom').addEventListener('click', startPlayer);
-      $('btnToggleQr').addEventListener('click', () => {
-        const panel = $('qrPanel');
-        const isHidden = panel.classList.contains('hidden');
-        panel.classList.toggle('hidden', !isHidden);
-        $('btnToggleQr').textContent = isHidden ? 'Hide QR' : 'Show QR';
-        if (isHidden) {
-          renderHostQrCode();
-        }
-      });
+      if ($('btnToggleLock')) {
+        $('btnToggleLock').addEventListener('click', () => {
+          state.isLocked = !state.isLocked;
+          broadcastRoomState();
+          showToast(state.isLocked ? 'Submissions locked.' : 'Submissions unlocked.', 'info');
+        });
+      }
+      if ($('demoToggle')) {
+        $('demoToggle').addEventListener('change', (e) => {
+          syncDemoPlayers(Boolean(e.target.checked));
+        });
+      }
+      if ($('btnToggleQr')) {
+        $('btnToggleQr').addEventListener('click', () => {
+          const panel = $('qrPanel');
+          if (!panel) return;
+          const isHidden = panel.classList.contains('hidden');
+          panel.classList.toggle('hidden', !isHidden);
+          $('btnToggleQr').textContent = isHidden ? 'Hide QR' : 'Show QR';
+          if (isHidden) {
+            renderHostQrCode();
+          }
+        });
+      }
       $('btnRetryConnect').addEventListener('click', () => {
         if (state.role === 'player' && state.roomCode && state.myName) {
           showToast(`Retrying connection to ${state.roomCode}...`, 'info');
@@ -1521,15 +1571,15 @@
         state.scenario = text;
         renderScenarioSelect(text);
         showToast('Scenario saved to your selectable list!', 'success');
-      });
-
-      $('btnBroadcastScenario').addEventListener('click', () => {
-        state.scenario = ($('hostScenarioInput').value || DEFAULT_SCENARIO).trim();
-        state.rubric = ($('hostRubricInput').value || DEFAULT_RUBRIC).trim();
-        renderScenarioSelect(state.scenario);
-        broadcastRoomState();
-        showToast('Scenario synced to all connected players.', 'success');
-      });
+      if ($('btnBroadcastScenario')) {
+        $('btnBroadcastScenario').addEventListener('click', () => {
+          state.scenario = ($('hostScenarioInput').value || DEFAULT_SCENARIO).trim();
+          state.rubric = ($('hostRubricInput').value || DEFAULT_RUBRIC).trim();
+          renderScenarioSelect(state.scenario);
+          broadcastRoomState();
+          showToast('Scenario synced to all connected players.', 'success');
+        });
+      }
 
       $('btnCopyPrompt').addEventListener('click', () => {
         state.scenario = ($('hostScenarioInput').value || DEFAULT_SCENARIO).trim();
@@ -1563,18 +1613,19 @@
         state.verdict = {
           winner: ($('verdictWinnerInput').value || '').trim(),
           notes: ($('verdictNotesInput').value || '').trim(),
-          publishedAt: Date.now(),
-        };
-        broadcastRoomState();
-        showToast('Broadcasted LLM verdict to the room!', 'success');
-      });
-
-      $('btnSubmitResponse').addEventListener('click', () => {
-        const resp = ($('playerResponseInput').value || '').trim();
-        if (!resp) {
-          showToast('Write a response before submitting.', 'error');
-          return;
-        }
+      if ($('btnExportJson')) {
+        $('btnExportJson').addEventListener('click', () => {
+          const bundle = {
+            roomCode: state.roomCode,
+            exportedAt: new Date().toISOString(),
+            scenario: state.scenario,
+            rubric: state.rubric,
+            players: state.players,
+            verdict: state.verdict,
+          };
+          copyToClipboard(JSON.stringify(bundle, null, 2), 'Exported room JSON to clipboard!');
+        });
+      }
         if (state.hostConn && state.hostConn.open) {
           state.hostConn.send({ type: 'SUBMIT_RESPONSE', response: resp });
           $('playerSubmitStatus').textContent = 'Submitted! You can edit until the host locks.';
