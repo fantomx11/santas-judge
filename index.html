@@ -364,14 +364,14 @@
           <div class="flex items-center gap-3 mt-0.5">
             <span id="playerRoomCodeDisplay" class="font-mono text-2xl font-bold tracking-widest text-gold-400">------</span>
             <span id="playerRoundBadge" class="px-3 py-1 rounded-full text-xs font-semibold bg-emerald-900/70 text-emerald-200 border border-emerald-400/30">
-              Open
-            </span>
+          <div class="text-right">
+            <div class="text-xs text-cream-200/70">Playing as</div>
+            <div id="playerNameDisplay" class="font-semibold text-cream-50"></div>
+            <button id="btnRetryConnect" type="button"
+              class="mt-1.5 px-3 py-1 rounded-lg text-xs font-semibold bg-pine-800 hover:bg-pine-700 border border-gold-400/30 text-gold-400 transition">
+              Retry Connection
+            </button>
           </div>
-        </div>
-        <div class="text-right">
-          <div class="text-xs text-cream-200/70">Playing as</div>
-          <div id="playerNameDisplay" class="font-semibold text-cream-50"></div>
-        </div>
       </div>
 
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -576,6 +576,21 @@
 
       function toPeerId(code) {
         return `santas-judge-${code.replace(/[^A-Z0-9]/g, '').toLowerCase()}`;
+      }
+
+      // Default ICE servers help mobile WebRTC/PeerJS traverse NATs & cellular networks
+      function getPeerConfig() {
+        return {
+          debug: 0,
+          config: {
+            iceServers: [
+              { urls: 'stun:stun.l.google.com:19302' },
+              { urls: 'stun:stun1.l.google.com:19302' },
+              { urls: 'stun:stun2.l.google.com:19302' },
+              { urls: 'stun:stun.cloudflare.com:3478' },
+            ],
+          },
+        };
       }
 
       function escapeHtml(str) {
@@ -1256,7 +1271,7 @@
         }
 
         try {
-          const peer = new Peer(toPeerId(state.roomCode), { debug: 0 });
+          const peer = new Peer(toPeerId(state.roomCode), getPeerConfig());
           state.peer = peer;
 
           peer.on('open', () => {
@@ -1344,16 +1359,38 @@
         }
 
         const connectToHost = () => {
+          cleanupPeer();
+          let settled = false;
+          let connectTimeout = null;
+
+          const scheduleRetry = (reason) => {
+            if (state.role !== 'player') return;
+            clearTimeout(connectTimeout);
+            setStatus('Reconnecting...', 'bg-amber-400');
+            $('playerSubmitStatus').textContent = reason || 'Reconnecting to host...';
+            clearTimeout(state.reconnectTimer);
+            state.reconnectTimer = setTimeout(connectToHost, 3500);
+          };
+
           try {
-            const peer = new Peer(undefined, { debug: 0 });
+            const peer = new Peer(undefined, getPeerConfig());
             state.peer = peer;
+
+            connectTimeout = setTimeout(() => {
+              if (!settled) {
+                scheduleRetry('Timed out reaching host. Check that the host room is open, or tap Retry Connection.');
+              }
+            }, 9000);
 
             peer.on('open', () => {
               const conn = peer.connect(toPeerId(state.roomCode), { reliable: true });
               state.hostConn = conn;
 
               conn.on('open', () => {
+                settled = true;
+                clearTimeout(connectTimeout);
                 setStatus('Connected (P2P)', 'bg-emerald-400');
+                $('playerSubmitStatus').textContent = 'Connected — ready to submit.';
                 conn.send({ type: 'JOIN', name: state.myName });
                 showToast(`Connected to room ${state.roomCode}!`, 'success');
               });
@@ -1363,25 +1400,40 @@
                 if (msg.type === 'ROOM_STATE') {
                   renderPlayer(msg);
                 } else if (msg.type === 'KICKED') {
+                  settled = true;
+                  clearTimeout(connectTimeout);
                   showToast('The host removed you from the room.', 'error');
                   resetToLobby();
                 }
               });
 
+              conn.on('error', () => {
+                scheduleRetry('Connection error. Retrying...');
+              });
+
               conn.on('close', () => {
                 if (state.role === 'player') {
-                  setStatus('Reconnecting...', 'bg-amber-400');
-                  clearTimeout(state.reconnectTimer);
-                  state.reconnectTimer = setTimeout(connectToHost, 2500);
+                  scheduleRetry('Disconnected from host. Reconnecting...');
                 }
               });
             });
 
+            peer.on('disconnected', () => {
+              if (state.role === 'player') {
+                scheduleRetry('Signaling disconnected. Reconnecting...');
+              }
+            });
+
             peer.on('error', (err) => {
-              setStatus('Reconnecting...', 'bg-amber-400');
-              showToast(`Could not reach room ${state.roomCode} (${err.type || 'retry'}).`, 'error');
+              const type = err && err.type ? err.type : 'retry';
+              const msg = type === 'peer-unavailable'
+                ? `Room ${state.roomCode} not found yet (host may have closed or changed codes).`
+                : `Could not reach room ${state.roomCode} (${type}).`;
+              scheduleRetry(msg);
+              showToast(msg, 'error');
             });
           } catch (_) {
+            scheduleRetry('WebRTC unavailable on this network. Retrying...');
             setStatus('Offline / Fallback', 'bg-rose-400');
           }
         };
@@ -1422,50 +1474,10 @@
       $('btnResetApp').addEventListener('click', resetToLobby);
       $('btnCreateRoom').addEventListener('click', startHost);
       $('btnJoinRoom').addEventListener('click', startPlayer);
-
-      $('btnCopyCode').addEventListener('click', () => copyToClipboard(state.roomCode, 'Room code copied!'));
-      $('btnCopyJoinLink').addEventListener('click', () => {
-        const joinUrl = buildJoinUrl(state.roomCode);
-        copyToClipboard(joinUrl, 'Shareable join link copied!');
-      });
-      $('btnToggleQr').addEventListener('click', () => {
-        const panel = $('qrPanel');
-        const willShow = panel.classList.contains('hidden');
-        panel.classList.toggle('hidden', !willShow);
-        $('btnToggleQr').textContent = willShow ? 'Hide QR' : 'Show QR';
-        if (willShow) renderHostQrCode();
-      });
-
-      $('demoToggle').addEventListener('change', (e) => syncDemoPlayers(e.target.checked));
-
-      $('btnToggleLock').addEventListener('click', () => {
-        state.isLocked = !state.isLocked;
-        broadcastRoomState();
-      });
-
-      $('btnNewRound').addEventListener('click', () => {
-        state.isLocked = false;
-        state.verdict = { winner: '', notes: '', publishedAt: null };
-        state.players.forEach((p) => { p.response = ''; p.submittedAt = null; });
-        $('verdictWinnerInput').value = '';
-        $('verdictNotesInput').value = '';
-        broadcastRoomState();
-        showToast('Started a fresh round! Responses cleared.', 'info');
-      });
-
-      $('hostScenarioSelect').addEventListener('change', (e) => {
-        const val = e.target.value;
-        if (val === 'custom') {
-          $('hostScenarioInput').focus();
-          return;
-        }
-        const idx = Number(val);
-        const chosen = state.scenarios[idx];
-        if (chosen) {
-          state.scenario = chosen;
-          $('hostScenarioInput').value = chosen;
-          broadcastRoomState();
-          showToast('Selected scenario updated and synced to players.', 'info');
+      $('btnRetryConnect').addEventListener('click', () => {
+        if (state.role === 'player' && state.roomCode && state.myName) {
+          showToast(`Retrying connection to ${state.roomCode}...`, 'info');
+          startPlayer();
         }
       });
 
